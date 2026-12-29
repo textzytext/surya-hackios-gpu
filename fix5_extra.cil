@@ -1,0 +1,12 @@
+; surya fix5: allow rules verified live on HackiOS GSI
+; SurfaceFlinger's layer socket to darwin-launcher (enforcing denial seen)
+(allow surfaceflinger darwin (unix_stream_socket (read write)))
+; camera HAL reading default props and /proc/stat (enforcing denials seen)
+(allow hal_camera default_prop (file (read open getattr map)))
+(allow hal_camera proc_stat (file (read open getattr map)))
+; Bluetooth HAL diag device (enforcing denial seen)
+(allow hal_bluetooth vendor_diag_device (chr_file (read write open ioctl getattr map)))
+; darwin gpu access, explicit for fix5 parity (darwin is permissive for now)
+(allow darwin gpu_device (chr_file (ioctl read write getattr lock append map open watch watch_reads)))
+(allow darwin vendor_sysfs_kgsl (dir (search)))
+(allow darwin vendor_sysfs_kgsl (file (ioctl read write getattr lock map open watch watch_reads)))

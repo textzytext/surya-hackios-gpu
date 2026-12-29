@@ -1,0 +1,32 @@
+name: Build relish-gpu (iOS 27)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode / SDK versions
+        run: |
+          uname -m
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+
+      - name: Install build dependencies
+        run: |
+          brew install llvm meson ninja pkg-config python3 rustup-init || true
+          rustup-init -y || true
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Clone required upstream repos (manual URLs required)
+        run: |
+          echo "Set UNIXNU_REPO, RELISH_SHIM_REPO, and MESA_REPO secrets/vars before building."
+          echo "relish-gpu build-m5-plugin.sh requires:"
+          echo "  - UniXNU (with drivers/AdrenoMetal + prebuilt build/adreno-metal-plugin27)"
+          echo "  - relish-shim (tools/pac/lower-macho.py)"
+          echo "  - Mesa 26.2 Turnip fork (metal-work/turnip/mesa)"
+          echo "  - TARGET=ios27 sh build-m4.sh && TARGET=ios27 sh build-m5-plugin.sh"
