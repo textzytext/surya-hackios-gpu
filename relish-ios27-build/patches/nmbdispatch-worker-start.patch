@@ -1,0 +1,31 @@
+--- /Volumes/GEMINI/surya-fix5-kit/relish-gpu/tools/nmbdispatch.py	2026-12-28 19:48:52
++++ relish-gpu/tools/nmbdispatch.py	2026-12-29 20:11:32
+@@ -188,6 +188,28 @@
+     types = ', '.join(re.sub(r'\ba\d+\b', '', p).strip() for p in ps) if ps else 'void'
+     args = ', '.join('a%d' % k for k in range(len(ps)))
+     r = '' if ret == 'void' else 'return '
++    if name == 'nmb_device_open_with_worker_start':
++        o.append('%s m2v_%s(%s);' % (ret, name, params))
++        o.append('%s %s(%s) {' % (ret, name, params))
++        o.append('    static void *_Atomic slot;')
++        o.append('    void *f = atomic_load_explicit(&slot, memory_order_acquire);')
++        o.append('    if (!f) {')
++        o.append('        pthread_once(&decided, decide);')
++        o.append('        f = relish ? dlsym(relish, "%s") : NULL;' % name)
++        o.append('        if (!f && relish) f = dlsym(relish, "nmb_device_open");')
++        o.append('        if (!f) f = STOCK;')
++        o.append('        atomic_store_explicit(&slot, f, memory_order_release);')
++        o.append('    }')
++        o.append('    if (f != STOCK) {')
++        o.append('        void *exact = dlsym(relish, "%s");' % name)
++        o.append('        if (exact) return ((%s (*)(%s))exact)(%s);' % (ret, types, args))
++        o.append('        return ((NmbDevice *(*)(const char *, const char *))f)(a0, a1);')
++        o.append('    }')
++        o.append('    return m2v_%s(%s);' % (name, args))
++        o.append('}')
++        o.append('')
++        syms.append('_%s _m2v_%s' % (name, name))
++        continue
+     o.append('%s m2v_%s(%s);' % (ret, name, params))
+     o.append('%s %s(%s) {' % (ret, name, params))
+     o.append('    static void *_Atomic slot;')

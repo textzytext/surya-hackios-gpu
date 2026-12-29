@@ -1,0 +1,126 @@
+diff --git a/crates/metal2vulkan-air/src/abi/check.rs b/crates/metal2vulkan-air/src/abi/check.rs
+index 0d27edb5d..6243acadf 100644
+--- a/crates/metal2vulkan-air/src/abi/check.rs
++++ b/crates/metal2vulkan-air/src/abi/check.rs
+@@ -604,7 +604,7 @@ pub(super) fn container(
+         // A visible function, or a function a dynamic library exports, is no entry point: its
+         // module declares none to match. A library never compiles one as a stage
+         // (`library::Function` refuses it as `EntryNotFound`).
+-        FunctionStage::Visible | FunctionStage::Exported => return Err(mismatch()),
++        FunctionStage::Visible | FunctionStage::Exported | FunctionStage::Extern => return Err(mismatch()),
+     };
+     // A metallib function's bitcode is its own module holding only that entry, its callees, and
+     // the globals they need, so it declares exactly one entry point.
+diff --git a/crates/metal2vulkan-air/src/container/mod.rs b/crates/metal2vulkan-air/src/container/mod.rs
+index 625b2eb19..a8921c4aa 100644
+--- a/crates/metal2vulkan-air/src/container/mod.rs
++++ b/crates/metal2vulkan-air/src/container/mod.rs
+@@ -133,6 +133,8 @@ pub enum FunctionStage {
+     /// external declaration names. Not a stage: Metal's `newFunctionWithName:` stops at an
+     /// assertion for it (a probe, an M3 Max and an M4), even for a `kernel` its source defined.
+     Exported,
++    /// A Core Image kernel library's extern function (m2v-core-image-library compatibility).
++    Extern,
+     /// A `TYPE` value not observed in Apple's output, as read.
+     Other(u8),
+ }
+diff --git a/crates/metal2vulkan/src/library/function.rs b/crates/metal2vulkan/src/library/function.rs
+index 63ffc9f45..24d5c3631 100644
+--- a/crates/metal2vulkan/src/library/function.rs
++++ b/crates/metal2vulkan/src/library/function.rs
+@@ -605,7 +605,10 @@ impl Function {
+             // A metallib's visible function is no stage, as a module's is not; nor is a function
+             // a dynamic library exports.
+             EntrySource::Metallib(_)
+-                if matches!(e.stage, FunctionStage::Visible | FunctionStage::Exported) =>
++                if matches!(
++                    e.stage,
++                    FunctionStage::Visible | FunctionStage::Exported | FunctionStage::Extern
++                ) =>
+             {
+                 FunctionSource::Visible
+             }
+@@ -649,6 +652,11 @@ impl Function {
+             .get(e.bitcode.clone())
+             .ok_or_else(|| invariant("a function's bitcode outside its library"))
+     }
++
++    /// Public accessor for the function's AIR bitcode module (used by relish-gpu's AIR frontend).
++    pub fn air_bitcode(&self) -> Result<&[u8], Error> {
++        self.bitcode()
++    }
+ }
+ 
+ /// A function's bitcode as compile consumes it.
+diff --git a/crates/metal2vulkan/src/pipeline/compile.rs b/crates/metal2vulkan/src/pipeline/compile.rs
+index 6a67add1d..0ddced550 100644
+--- a/crates/metal2vulkan/src/pipeline/compile.rs
++++ b/crates/metal2vulkan/src/pipeline/compile.rs
+@@ -250,7 +250,7 @@ pub(crate) fn linked_keys(linked: &LinkedFunctions) -> Vec<LinkedKey<'_>> {
+             let info = f.function.info();
+             LinkedKey {
+                 list,
+-                name: info.name,
++                name: f.specialized_name.as_deref().unwrap_or(info.name),
+                 air_hash: info.air_hash,
+                 constants: &f.constants,
+             }
+@@ -959,6 +959,7 @@ fn with_request_kept<'k, T>(
+                         i.stage,
+                         crate::library::FunctionStage::Visible
+                             | crate::library::FunctionStage::Exported
++                            | crate::library::FunctionStage::Extern
+                     )
+                 })
+                 .count();
+diff --git a/crates/metal2vulkan/src/pipeline/descriptor.rs b/crates/metal2vulkan/src/pipeline/descriptor.rs
+index 4271176a2..6d50ed651 100644
+--- a/crates/metal2vulkan/src/pipeline/descriptor.rs
++++ b/crates/metal2vulkan/src/pipeline/descriptor.rs
+@@ -247,6 +247,8 @@ impl LinkedList<'_> {
+ pub struct LinkedFunction {
+     pub function: Function,
+     pub constants: FunctionConstantValues,
++    /// Optional specialized symbol name (`MTLFunctionDescriptor.specializedName`).
++    pub specialized_name: Option<String>,
+     /// The function was made compiled to a binary (`MTLFunctionOptionCompileToBinary`), as
+     /// Metal requires of a function in `binary_functions` and of a binary function added to a
+     /// made pipeline state; the runtime checks it, refusing one that is not as Metal does. The
+@@ -260,6 +262,7 @@ impl LinkedFunction {
+         LinkedFunction {
+             function,
+             constants: FunctionConstantValues::defaults(),
++            specialized_name: None,
+             precompiled: false,
+         }
+     }
+@@ -270,6 +273,12 @@ impl LinkedFunction {
+         self
+     }
+ 
++    /// This function linked under `name` (`MTLFunctionDescriptor.specializedName`).
++    pub fn with_specialized_name(mut self, name: String) -> LinkedFunction {
++        self.specialized_name = Some(name);
++        self
++    }
++
+     /// This function, compiled to a binary when `precompiled` (`precompiled`).
+     pub fn with_precompiled(mut self, precompiled: bool) -> LinkedFunction {
+         self.precompiled = precompiled;
+diff --git a/crates/metal2vulkan/src/pipeline/table.rs b/crates/metal2vulkan/src/pipeline/table.rs
+index 4154b74b3..0804f43de 100644
+--- a/crates/metal2vulkan/src/pipeline/table.rs
++++ b/crates/metal2vulkan/src/pipeline/table.rs
+@@ -91,10 +91,11 @@ impl LinkedFunctions {
+     pub fn function_handle(&self, f: &LinkedFunction) -> Option<FunctionHandle> {
+         let keys = crate::pipeline::compile::linked_keys(self);
+         let info = f.function.info();
++        let name = f.specialized_name.as_deref().unwrap_or(info.name);
+         let at = keys.iter().position(|k| {
+             callable(k.list)
+                 && k.air_hash == info.air_hash
+-                && k.name == info.name
++                && k.name == name
+                 && *k.constants == f.constants
+         })?;
+         handles(&keys).get(at).copied().flatten()

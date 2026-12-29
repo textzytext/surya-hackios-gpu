@@ -1,0 +1,8 @@
+{
+  "cdhash": "e125a0d457ee596339df90ae0d544e6f024f610e",
+  "daemon_cdhash": "16b3562ffa8550a672b2af24f56408889137fd8d",
+  "turnip_cdhash": "dad4d76edf3d81b2e86320ba0c45be49a0795a57",
+  "bundle": "NativeAdrenoMetal.bundle",
+  "executable_bytes": 11891680,
+  "purpose": "owner-built plugin and probe daemon; trusted only through an extra owner trust module"
+}
