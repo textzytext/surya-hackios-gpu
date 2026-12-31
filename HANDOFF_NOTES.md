@@ -2,14 +2,17 @@
 
 ## DSU Image Files
 - **Original unmodified image:** `C:\Users\2012h\Downloads\HackiOS-GSI-iOS27.2-arm64.img.xz` (1,057,019,852 bytes)
-- **Current patched/booted image (`fix4`):** `C:\Users\2012h\.gemini\antigravity\scratch\surya-android-kernel-research\hackios-surya-fix4.img.gz` (1,262,025,388 bytes)
-- **Previous patched build (`fix1`):** `C:\Users\2012h\.gemini\antigravity\scratch\surya-android-kernel-research\hackios-surya-fix1.img.gz` (1,262,121,199 bytes)
-- **Build script for `fix4`:** `C:\Users\2012h\.gemini\antigravity\scratch\surya-android-kernel-research\build_surya_fix4.sh`
+- **Current patched/booted image (`fix5`):** `C:\Users\2012h\.gemini\antigravity\scratch\surya-fix5-kit\hackios-surya-fix5.img.gz` (`1,259,872,757` B, `md5: 23926be7587fa7f1c7d364b0626b1a9a`, AVB pubkey sha1 `60dc88d0c686ee0c02592b96b8f25563379891ac`)
+- **Build script for `fix5`:** `C:\Users\2012h\.gemini\antigravity\scratch\surya-fix5-kit\build_surya_fix5.sh`
+- **Previous patched build (`fix4`):** `C:\Users\2012h\.gemini\antigravity\scratch\surya-android-kernel-research\hackios-surya-fix4.img.gz` (`1,262,025,388` B)
+- **Previous patched build (`fix1`):** `C:\Users\2012h\.gemini\antigravity\scratch\surya-android-kernel-research\hackios-surya-fix1.img.gz` (`1,262,121,199` B)
+- **Build script for `fix4`:** `C:\Users\2012h\.gemini\antigravity\scratch\surya-fix5-kit\build_surya_fix4.sh`
 
 ## Device & Current State
 - **Device:** Xiaomi Poco X3 NFC (`surya`, `M2007J20CG`, SM7150-AC, Adreno 618 / `FD618`, Linux 4.14.357-openela-Stormbreaker)
 - **Host ROM:** PixelOS 17 (`CP2A.260605.016`)
-- **DSU Guest:** HackiOS GSI (`CP4A.261205.010`, built with `fix4`) with iOS 27.2 (10.4 GB) already downloaded inside `userdata_gsi`.
+- **DSU Guest:** HackiOS GSI (`CP4A.261205.010`, **now running `fix5`**) with iOS 27.2 (10.4 GB) preserved intact in `userdata_gsi` (239/239 extents untouched).
+- **DSU Update Gotcha (verified live):** PixelOS `/data` (`dm-45`) uses `default-key` metadata encryption while `gsid` creates `dm-linear` directly on `/dev/block/sda16` (`259:8`), bypassing `dm-45`. Writing `system_gsi.img.0000` through the filesystem encrypts blocks and invalidates `lp_metadata` (`invalid AVB footer`). Fix: update `/metadata/gsi/dsu/dsu/lp_metadata` with the new `FS_IOC_FIEMAP` extents for `system_gsi` (keeping all 239 `userdata_gsi` extents untouched) and stream the raw plaintext image directly to those exact `sda16` extents via `O_DIRECT`.
 - **Constraint:** Do not flash non-DSU partitions. Preserve `userdata_gsi.img.0000` (25,769,803,776 bytes) when updating `system_gsi.img.0000` (2,617,786,368 bytes).
 - **DSU boot control (verified live on PixelOS):**
   - `/metadata/gsi/dsu/install_status` = `"0"` (bootable/active) or `"disabled"`
@@ -39,16 +42,13 @@
 - Working at the HAL/service level: `CameraService` logs `Torch for camera id 0 turned on/off for client PID 2006` (`darwin-sensord` driving `/sys/class/leds/led:torch_0/brightness` and `led:torch_1/brightness` up to 200).
 - `darwin-camerad` / `cameracaptured` also routes `/dev/darwin-torch`. Re-verify from UI after camera listener fix.
 
-### 3. GPU (Currently OpenGL ES 3.2 fallback, no Metal)
-- `darwin-gpud` detects `FD618` (`0xa706010800`, 512 KB GMEM, UBWC mode 2 swizzle `0x6`), rejects it as `"not one Arcturus Engine drives"`, and falls back to OpenGL ES 3.2 (`no Metal`).
-- `start.sh` does **not** export `DARWIN_GPU_ANY_CHIP=1`.
-- `/data/local/tmp/darwin/vulkan-pipelines.next` exists (8.6 MB), but `/data/local/tmp/darwin/vulkan` flag is not present.
-- **Next fix (`fix5`):** Build `hackios-surya-fix5.img.gz` with `cameraserver.patched2`, `gpud.fix10`, updated `start.gsi.sh` (`DARWIN_VULKAN_REGION_MB=512`), and `fix5_extra.cil` (+ `hal_audio_default` `default_prop` rule).
-- **Latest GPU findings (2026-12-29):**
-  - **Vulkan (`vulkan.adreno.so`):** Stable (**0 GPU faults** over 15+ min, boots cleanly to home screen). `gpud.fix10` raises the `0x2eae8` per-process cap from `256 MiB` (`0x10000000`) to `384 MiB` (`0x18000000`). Tradeoff: ~12–19 FPS steady (`96–135 ms` GPU wait) and moving pixel glitches on Metal elements.
-  - **Direct KGSL:** Patching `root26-ios.apfs` (`FD618` `fd_dev_info` + magic registers in `TABLE_1`/`TABLE_2`) loaded cleanly (`CodeDirectory` 2515/2515 SHA-256 valid) and reached `15–16 FPS` briefly, but still hit `ctx 4` hangs (`0x00E59005` / `0x00E794C5`); restored original `root26-ios.apfs` (`5d32de62a2cf59556151619acf15efce`).
-  - **Project Relish (`relish-gpu-main.zip`):** Inspected in `scratch/relish-gpu/`. Not drop-in for HackiOS GSI (uses `SweetAccelerator` / `relish-xnu-sm8150` + Mesa gallium `freedreno` a6xx). Key applicable lessons: deferred BO frees (prevents stale/wrong-pitch pixel blocks) and GMEM fb-fetch flushes (`patches/mesa/0021-0022`).
-  - **Verbose logs:** `/data/local/tmp/darwin/verbose` re-enabled.
+### 3. GPU (Hardware Metal LIVE in `fix5` — Arcturus Engine 2.0 on Adreno 618 Vulkan)
+- **`fix5` baked & verified live on boot:** `gpud.fix10` (`2cca9e50b0a8666e7d6ceaeb2d971a4c`, 384 MiB cap), `start.sh` defaults to `DARWIN_GPU=vulkan` (`DARWIN_VULKAN_REGION_MB=512`, disable with `/data/local/tmp/darwin/novulkan`), `min_pwrlevel=0` / `default_pwrlevel=0` (**800 MHz** locked).
+- **Live verified clients:** `backboardd`, `SpringBoard`, `iconservicesagent`, `cameracaptured`, `WidgetRenderer_Default`, `MercuryPosterExtension` all draw with `Adreno (TM) 618` (7504 KB pipeline cache). **0 GPU faults, 0 hangs, 0 `call 2 refused`, 0 `no room`.**
+- **`fix5_extra.cil` active:** 0 `permissive=0` AVCs for `hal_camera`, `hal_bluetooth`, `surfaceflinger`, or `darwin`.
+- **Cameras verified live:** `darwin-camerad: the camera server lists 8 cameras` (back=0, front=1 ran `1920x1440`, 82 frames).
+- **PosterBoard:** Found `poster_collections=1` still present in `/data/local/tmp/darwin/bootargs` (logged `a hero poster asked of Mercury becomes the collections poster`). Removed `poster_collections=1` (left `metal_fps=passes`) for next restart.
+- **`relish-ios27-build` (`NativeAdrenoMetal.bundle`) status:** Built on Intel macOS and pushed to repo (`24dd68f`), **not** inside DSU image because `kernel.gsi` only loads `DarwinMetal.bundle/ArcturusEngine` and speaks `gsi_kgsl` (no `SweetAccelerator` / `'NTNL'` tunnel ABI for `libvulkan_freedreno.dylib`).
 
 ### 4. Bluetooth (Partially working — only 1 device found)
 - `darwin-btd.dex` is purely a packet bridge between Darwin (`/dev/gsi-bt` -> `bluetoothd`) and Android HIDL `IBluetoothHci@1.0`.
