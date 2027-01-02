@@ -215,12 +215,12 @@ Typical project artifacts may include:
 
 Keep build artifacts, original images, logs, and checksums separate so a failed experiment can be compared with the previous working build.
 
-## Credits and Contact
+## Credits and Support
 
 This project is maintained as an experimental Surya/HackiOS port.
 
-- Email: **2012hristovasilev@gmail.com**
 - Device: **Poco X3 NFC (surya)**
+- For bugs or unexpected behavior, please open a GitHub issue and include relevant logs, device state, and build details.
 
 ## Disclaimer
 
